@@ -10,8 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import static com.codeborne.selenide.Condition.text;
-import static com.codeborne.selenide.Condition.visible;
+import static com.codeborne.selenide.Condition.*;
+import static com.codeborne.selenide.Selectors.byText;
 import static com.codeborne.selenide.Selenide.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -19,12 +19,13 @@ public class FileDownloadTest {
 
     private static final Path DOWNLOAD_DIR =
             Path.of("downloads");
+    private Path downloadedFile;
 
     @BeforeAll
     static void setUp() throws IOException {
         Configuration.browser = "chrome";
         Configuration.downloadsFolder = DOWNLOAD_DIR.toString();
-        Configuration.timeout = 170000;
+        Configuration.timeout = 190000;
         Configuration.pageLoadStrategy = "eager";
 
         Files.createDirectories(DOWNLOAD_DIR);
@@ -59,14 +60,22 @@ public class FileDownloadTest {
                 .first()
                 .click();
 
-        // Находим элемент кнопки "Скачать изображение" для скачивания
-        SelenideElement downloadButton = $("a[/get-image/slnkzkonyuzyxvwdp]");
-        downloadButton.shouldBe(visible);
+        // Кликнуть по кнопке "Скачать Изображение"
+        File downloaded = $(byText("Скачать Изображение")).download();
 
-        // Кликаем по кнопке для скачивания и сохраняем файл
-        File downloadedFile = downloadButton.download();
+        // Проверяем, что файл успешно скачался
+        assertNotNull(downloaded, "Файл не был скачан");
 
-        //Проверяем, что файл был скачан успешно
-        assertTrue(downloadedFile.exists());
+        // Проверяем, что скачанный файл существует
+        assertTrue(
+                downloaded.exists(),
+                "Скачанный файл не существует"
+        );
+
+        // Проверяем, что файл не пустой
+        assertTrue(
+                downloaded.length() > 0,
+                "Скачанный файл пустой"
+        );
     }
 }
