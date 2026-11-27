@@ -1,81 +1,79 @@
 import com.codeborne.selenide.Configuration;
 import com.codeborne.selenide.FileDownloadMode;
-import com.codeborne.selenide.SelenideElement;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import static com.codeborne.selenide.Condition.*;
 import static com.codeborne.selenide.Selectors.byText;
-import static com.codeborne.selenide.Selenide.*;
+import static com.codeborne.selenide.Selenide.$;
+import static com.codeborne.selenide.Selenide.open;
 import static org.junit.jupiter.api.Assertions.*;
 
-public class FileDownloadTest {
+class FileDownloadTest {
 
-    private static final Path DOWNLOAD_DIR =
-            Path.of("downloads");
-    private Path downloadedFile;
+    private static final Path DOWNLOAD_DIR = Path.of("target", "downloads");
+    private static final Path ORIGINAL_FILE =
+            Path.of("src", "test", "resources", "test-image.png");
 
     @BeforeAll
     static void setUp() throws IOException {
         Configuration.browser = "chrome";
-        Configuration.downloadsFolder = DOWNLOAD_DIR.toString();
         Configuration.timeout = 190000;
         Configuration.pageLoadStrategy = "eager";
+        Configuration.fileDownload = FileDownloadMode.FOLDER;
+        Configuration.downloadsFolder = DOWNLOAD_DIR.toAbsolutePath().toString();
 
         Files.createDirectories(DOWNLOAD_DIR);
+        try (var files = Files.list(DOWNLOAD_DIR)) {
+            files.forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException e) {
+                    throw new RuntimeException("Не удалось очистить папку загрузок: " + path, e);
+                }
+            });
+        }
+
+        assertTrue(Files.isRegularFile(ORIGINAL_FILE),
+                "Исходное изображение не найдено: " + ORIGINAL_FILE);
     }
 
     @Test
+    @DisplayName("Загрузка PNG на ResizePixel, скачивание и проверка содержимого")
     void uploadDownloadAndCheckPng() throws IOException {
-
-        // Указываем режим скачивания файлов
-        Configuration.fileDownload = FileDownloadMode.FOLDER;
-
-        // Указываем директорию для сохранения скачанных файлов
-        Configuration.downloadsFolder = "src/test/resources";
-
-        // Исходный файл
-        Path originalFile =
-                Path.of("src/test/resources/test-image.png");
-
-        // Открываем страницу с формой загрузки файла
         open("https://www.resizepixel.com/");
 
-        // Находим элемент <input type="file"> по его атрибуту name
-        $("input[name='imageFile']");
+        $("input[name='imageFile']").uploadFile(ORIGINAL_FILE.toAbsolutePath().toFile());
 
-        // Загружаем файл, указывая абсолютный путь к файлу
-        $("input[type='file']")
-                .uploadFile(originalFile.toFile());
+        $(byText("Перейти к Скачиванию")).click();
 
-        // Кликнуть по кнопке "Перейти к скачиванию"
-        $$("a, button")
-                .filterBy(text("Перейти к Скачиванию"))
-                .first()
-                .click();
-
-        // Кликнуть по кнопке "Скачать Изображение"
         File downloaded = $(byText("Скачать Изображение")).download();
 
-        // Проверяем, что файл успешно скачался
-        assertNotNull(downloaded, "Файл не был скачан");
+        assertNotNull(downloaded, "Selenide не вернул скачанный файл");
+        assertTrue(downloaded.isFile(), "Скачанный файл не существует");
+        assertTrue(downloaded.length() > 0, "Скачанный файл пустой");
 
-        // Проверяем, что скачанный файл существует
-        assertTrue(
-                downloaded.exists(),
-                "Скачанный файл не существует"
-        );
+        byte[] signature = new byte[8];
+        try (var input = Files.newInputStream(downloaded.toPath())) {
+            assertEquals(8, input.read(signature), "Не удалось прочитать заголовок файла");
+        }
+        byte[] pngSignature = {
+                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+        };
+        assertTrue(Arrays.equals(pngSignature, signature),
+                "Скачанный файл не имеет сигнатуру PNG");
 
-        // Проверяем, что файл не пустой
-        assertTrue(
-                downloaded.length() > 0,
-                "Скачанный файл пустой"
-        );
+        BufferedImage image = ImageIO.read(downloaded);
+        assertNotNull(image, "Не удалось прочитать содержимое PNG-изображения");
+        assertTrue(image.getWidth() > 0, "Ширина изображения должна быть больше нуля");
+        assertTrue(image.getHeight() > 0, "Высота изображения должна быть больше нуля");
     }
 }
